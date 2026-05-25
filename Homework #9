@@ -1,0 +1,119 @@
+import numpy as np
+import math
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# Homework #9: Rigid wheel terramechanics model on deformable sandy terrain
+
+# -----------------------
+# 1. Parameters
+# -----------------------
+r = 0.2
+b = 0.1
+n = 1.1
+phi = math.pi / 6
+c = 0.0
+rho_g_b_kphi = 180e3
+kc = 0.0
+k = 0.02
+s = 0.3
+theta_f = math.pi / 9
+theta_r = 0.0
+theta_m = (0.4 + 0.15 * s) * theta_f
+dtheta = 0.01
+
+# -----------------------
+# 2. Stress models
+# -----------------------
+sigma_max = (c * kc + rho_g_b_kphi) * (r / b) ** n
+
+def sigma_theta(theta):
+    theta = np.asarray(theta, dtype=float)
+    sig = np.zeros_like(theta)
+    front_region = theta >= theta_m
+    rear_region = ~front_region
+
+    sig[front_region] = sigma_max * (np.cos(theta[front_region]) - math.cos(theta_f)) ** n
+
+    mapped_angle = theta_f - ((theta[rear_region] - theta_r) / (theta_m - theta_r)) * (theta_f - theta_m)
+    sig[rear_region] = sigma_max * (np.cos(mapped_angle) - math.cos(theta_f)) ** n
+    return sig
+
+def shear_displacement(theta):
+    theta = np.asarray(theta, dtype=float)
+    return r * (theta_f - theta - (1 - s) * (math.sin(theta_f) - np.sin(theta)))
+
+def tau_theta(theta):
+    sig = sigma_theta(theta)
+    j = shear_displacement(theta)
+    return (c + sig * math.tan(phi)) * (1.0 - np.exp(-j / k))
+
+# -----------------------
+# 3. First-order integration
+# -----------------------
+theta = np.arange(theta_r, theta_f + 1e-12, dtheta)
+
+sigma = sigma_theta(theta)
+tau = tau_theta(theta)
+
+fz_integrand = tau * np.sin(theta) + sigma * np.cos(theta)
+fx_integrand = tau * np.cos(theta) - sigma * np.sin(theta)
+
+dFz = r * b * fz_integrand * dtheta
+dFx = r * b * fx_integrand * dtheta
+
+Fz = np.sum(dFz)
+Fx = np.sum(dFx)
+
+print("Numerical results")
+print(f"theta_f = {theta_f:.6f} rad")
+print(f"theta_m = {theta_m:.6f} rad")
+print(f"sigma_max = {sigma_max:.3f} Pa = {sigma_max/1000:.3f} kPa")
+print(f"Number of angle samples = {len(theta)}")
+print(f"Fz = {Fz:.6f} N")
+print(f"Fx = {Fx:.6f} N")
+
+# -----------------------
+# 4. Save calculation table
+# -----------------------
+df = pd.DataFrame({
+    "theta_rad": theta,
+    "theta_deg": np.degrees(theta),
+    "sigma_Pa": sigma,
+    "sigma_kPa": sigma / 1000,
+    "j_m": shear_displacement(theta),
+    "tau_Pa": tau,
+    "tau_kPa": tau / 1000,
+    "Fz_integrand_Pa": fz_integrand,
+    "Fx_integrand_Pa": fx_integrand,
+    "dFz_N": dFz,
+    "dFx_N": dFx,
+})
+df.to_csv("Calculation_table.csv", index=False)
+
+# -----------------------
+# 5. Plot graphs
+# -----------------------
+plt.figure(figsize=(8, 5))
+plt.plot(np.degrees(theta), sigma / 1000, marker="o", label="Normal stress σ")
+plt.plot(np.degrees(theta), tau / 1000, marker="s", label="Shear stress τ")
+plt.xlabel("Wheel angle θ [deg]")
+plt.ylabel("Stress [kPa]")
+plt.title("Stress Distribution on Rigid Wheel Surface")
+plt.grid(True)
+plt.legend()
+plt.tight_layout()
+plt.savefig("Stress_distribution.png", dpi=300)
+
+plt.figure(figsize=(8, 5))
+plt.plot(np.degrees(theta), dFz, marker="o", label="dFz")
+plt.plot(np.degrees(theta), dFx, marker="s", label="dFx")
+plt.xlabel("Wheel angle θ [deg]")
+plt.ylabel("Force contribution [N]")
+plt.title("First-order Integral Force Contributions")
+plt.grid(True)
+plt.legend()
+plt.tight_layout()
+plt.savefig("Force_contributions.png", dpi=300)
+
+plt.show()
